@@ -777,7 +777,7 @@ mod tests {
         use std::collections::BTreeMap;
         // peeringdb-incomplete はデモフィクスチャに出ないので入力を合成する。
         // PeeringDB は policy 空 (情報不足)、RPKI invalid / ROA 未作成 / IRR 未登録を同時に出す。
-        // 優先度 6 の所見が incomplete 1 件だけなので、並べ替えが安定ソートかどうかに依存しない。
+        // 優先度 6 の所見は incomplete 1 件だけ。
         let input = HealthInput {
             overview: AsOverview {
                 asn: 64510,
@@ -820,6 +820,9 @@ mod tests {
         let findings = run_checks(&input);
         let rems = remediations(&input, &findings);
         let checks: Vec<&str> = rems.iter().map(|r| r.finding.check).collect();
+        // 想定外の修正手順の混入に気づけるよう件数も固定する
+        // (rpki-invalid / roa-missing / irr-missing / peeringdb-incomplete の 4 件)
+        assert_eq!(rems.len(), 4, "{checks:?}");
         let pdb_pos = rems
             .iter()
             .position(|r| r.finding.check == "peeringdb-incomplete")
@@ -831,9 +834,9 @@ mod tests {
             .iter()
             .all(|r| check_priority(r.finding.check) < 6));
         // 空振り防止: RPKI/ROA/IRR 系の修正手順が複数種類ある
-        assert!(by_check(&rems, "rpki-invalid").len() == 1, "{checks:?}");
-        assert!(by_check(&rems, "roa-missing").len() == 1, "{checks:?}");
-        assert!(by_check(&rems, "irr-missing").len() == 1, "{checks:?}");
+        assert_eq!(by_check(&rems, "rpki-invalid").len(), 1, "{checks:?}");
+        assert_eq!(by_check(&rems, "roa-missing").len(), 1, "{checks:?}");
+        assert_eq!(by_check(&rems, "irr-missing").len(), 1, "{checks:?}");
     }
 
     #[test]
