@@ -713,7 +713,6 @@ mod tests {
         assert_eq!(deductions.len(), 7);
         assert_eq!(total, 136);
         assert_eq!(score, 0);
-        assert!(total < 139);
     }
 
     #[test]
