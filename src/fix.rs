@@ -765,10 +765,75 @@ mod tests {
         assert_eq!(check_priority("peeringdb-missing"), 6);
         // PeeringDB 以外の全件が PeeringDB より前にある (= PeeringDB が最後)
         assert_eq!(pdb_pos, rems.len() - 1);
+        // 優先度 6 は PeeringDB 系 (その他) だけなので、`< 6` の確認で足りる
         assert!(rems[..pdb_pos]
             .iter()
-            .all(|r| !r.finding.check.starts_with("peeringdb-")
-                && check_priority(r.finding.check) < 6));
+            .all(|r| check_priority(r.finding.check) < 6));
+    }
+
+    #[test]
+    fn remediations_place_peeringdb_incomplete_after_rpki_roa_irr() {
+        use crate::sources::{AsOverview, PeeringDbNet, RpkiStatus};
+        use std::collections::BTreeMap;
+        // peeringdb-incomplete はデモフィクスチャに出ないので入力を合成する。
+        // PeeringDB は policy 空 (情報不足)、RPKI invalid / ROA 未作成 / IRR 未登録を同時に出す。
+        // 優先度 6 の所見が incomplete 1 件だけなので、並べ替えが安定ソートかどうかに依存しない。
+        let input = HealthInput {
+            overview: AsOverview {
+                asn: 64510,
+                holder: "TEST-NET".into(),
+                announced: true,
+            },
+            announced: vec![
+                "192.0.2.0/24".into(),
+                "198.51.100.0/24".into(),
+                "203.0.113.0/24".into(),
+            ],
+            rpki: BTreeMap::from([
+                ("192.0.2.0/24".to_string(), RpkiStatus::InvalidAsn.into()),
+                ("198.51.100.0/24".to_string(), RpkiStatus::NotFound.into()),
+                ("203.0.113.0/24".to_string(), RpkiStatus::Valid.into()),
+            ]),
+            irr_rpki: BTreeMap::new(),
+            // 198.51.100.0/24 だけ IRR 未登録
+            irr: Some(vec![
+                IrrRoute {
+                    prefix: "192.0.2.0/24".into(),
+                    origin: 64510,
+                    source: "RADB".into(),
+                },
+                IrrRoute {
+                    prefix: "203.0.113.0/24".into(),
+                    origin: 64510,
+                    source: "RADB".into(),
+                },
+            ]),
+            pdb_checked: true,
+            peeringdb: Some(PeeringDbNet {
+                name: "Test Net".into(),
+                policy: String::new(),
+                website: "https://test.example".into(),
+                ix_count: 2,
+            }),
+            notes: vec![],
+        };
+        let findings = run_checks(&input);
+        let rems = remediations(&input, &findings);
+        let checks: Vec<&str> = rems.iter().map(|r| r.finding.check).collect();
+        let pdb_pos = rems
+            .iter()
+            .position(|r| r.finding.check == "peeringdb-incomplete")
+            .expect("合成入力には peeringdb-incomplete の修正手順がある");
+        assert_eq!(check_priority("peeringdb-incomplete"), 6);
+        // incomplete が最後で、それより前は全て RPKI/ROA/IRR 系 (優先度 < 6)
+        assert_eq!(pdb_pos, rems.len() - 1, "{checks:?}");
+        assert!(rems[..pdb_pos]
+            .iter()
+            .all(|r| check_priority(r.finding.check) < 6));
+        // 空振り防止: RPKI/ROA/IRR 系の修正手順が複数種類ある
+        assert!(by_check(&rems, "rpki-invalid").len() == 1, "{checks:?}");
+        assert!(by_check(&rems, "roa-missing").len() == 1, "{checks:?}");
+        assert!(by_check(&rems, "irr-missing").len() == 1, "{checks:?}");
     }
 
     #[test]
