@@ -723,4 +723,128 @@ mod tests {
         );
         assert!(obj.ends_with("delete:     no longer announced"));
     }
+
+    // --- check_priority ---
+
+    #[test]
+    fn check_priority_fixes_known_check_order() {
+        // 既知の check 名ごとの優先度を固定する
+        assert_eq!(check_priority("rpki-invalid"), 0);
+        assert_eq!(check_priority("roa-missing"), 1);
+        assert_eq!(check_priority("irr-missing"), 2);
+        assert_eq!(check_priority("irr-origin-conflict"), 3);
+        assert_eq!(check_priority("irr-stale"), 4);
+        assert_eq!(check_priority("roa-unused"), 5);
+    }
+
+    #[test]
+    fn check_priority_is_strictly_ascending_in_urgency_order() {
+        // 緊急度の高い順に並べたとき、優先度が厳密に昇順 (最後の「その他」まで) であること
+        let ordered = [
+            "rpki-invalid",
+            "roa-missing",
+            "irr-missing",
+            "irr-origin-conflict",
+            "irr-stale",
+            "roa-unused",
+            "peeringdb-something",
+        ];
+        let priorities: Vec<u8> = ordered.iter().map(|c| check_priority(c)).collect();
+        assert!(priorities.windows(2).all(|w| w[0] < w[1]), "{priorities:?}");
+    }
+
+    #[test]
+    fn check_priority_unknown_names_fall_to_last_current_behavior() {
+        // 現在の挙動: 未知・空文字・大文字違い・前後空白付きはすべて 6 (完全一致のみ認識)
+        for name in [
+            "unknown-check",
+            "peeringdb-missing",
+            "",
+            "RPKI-INVALID",
+            "Roa-Missing",
+            " rpki-invalid",
+            "rpki-invalid ",
+            "rpki_invalid",
+        ] {
+            assert_eq!(check_priority(name), 6, "name = {name:?}");
+        }
+    }
+
+    // --- prefix_len ---
+
+    #[test]
+    fn prefix_len_accepts_family_boundaries() {
+        assert_eq!(prefix_len("192.0.2.0/0"), Some(0));
+        assert_eq!(prefix_len("192.0.2.0/24"), Some(24));
+        assert_eq!(prefix_len("192.0.2.1/32"), Some(32));
+        assert_eq!(prefix_len("2001:db8::/128"), Some(128));
+    }
+
+    #[test]
+    fn prefix_len_rejects_length_over_family_max() {
+        assert_eq!(prefix_len("192.0.2.0/33"), None);
+        assert_eq!(prefix_len("2001:db8::/129"), None);
+    }
+
+    #[test]
+    fn prefix_len_v6_allows_lengths_over_32() {
+        // v6 は 32 を超えても有効 (上限は 128)
+        assert_eq!(prefix_len("2001:db8::/33"), Some(33));
+        assert_eq!(prefix_len("2001:db8::/64"), Some(64));
+    }
+
+    #[test]
+    fn prefix_len_without_slash_is_none() {
+        assert_eq!(prefix_len("192.0.2.0"), None);
+        assert_eq!(prefix_len(""), None);
+    }
+
+    #[test]
+    fn prefix_len_trims_whitespace_around_length_current_behavior() {
+        // 現在の挙動: 長さ部分の前後空白は trim されて通る
+        assert_eq!(prefix_len("192.0.2.0/ 24"), Some(24));
+        assert_eq!(prefix_len("192.0.2.0/24 "), Some(24));
+    }
+
+    #[test]
+    fn prefix_len_rejects_non_numeric_lengths() {
+        assert_eq!(prefix_len("192.0.2.0/-1"), None);
+        assert_eq!(prefix_len("192.0.2.0/abc"), None);
+        assert_eq!(prefix_len("192.0.2.0/"), None);
+        // u8 を超える値
+        assert_eq!(prefix_len("192.0.2.0/256"), None);
+    }
+
+    #[test]
+    fn prefix_len_double_slash_is_none_current_behavior() {
+        // 現在の挙動: split_once なので長さ部は "24/25" になり parse 失敗で None
+        assert_eq!(prefix_len("192.0.2.0/24/25"), None);
+    }
+
+    #[test]
+    fn prefix_len_does_not_validate_address_part_current_behavior() {
+        // 現在の挙動: アドレス部は検証しない。':' の有無で v4/v6 上限を選ぶだけ
+        assert_eq!(prefix_len("foo/24"), Some(24));
+        assert_eq!(prefix_len("/24"), Some(24));
+        assert_eq!(prefix_len("foo/33"), None);
+        assert_eq!(prefix_len("foo:bar/100"), Some(100));
+    }
+
+    // --- roa_params ---
+
+    #[test]
+    fn roa_params_without_max_length_shows_placeholder() {
+        assert_eq!(
+            roa_params("192.0.2.0/24", 64500, None),
+            "prefix:    192.0.2.0/24\norigin:    AS64500\nmaxLength: <広報プレフィックス長に合わせる>"
+        );
+    }
+
+    #[test]
+    fn roa_params_with_max_length_shows_number() {
+        assert_eq!(
+            roa_params("192.0.2.0/24", 64500, Some(24)),
+            "prefix:    192.0.2.0/24\norigin:    AS64500\nmaxLength: 24"
+        );
+    }
 }
