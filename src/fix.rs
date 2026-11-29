@@ -747,10 +747,28 @@ mod tests {
             "irr-origin-conflict",
             "irr-stale",
             "roa-unused",
-            "peeringdb-something",
+            "peeringdb-missing",
         ];
         let priorities: Vec<u8> = ordered.iter().map(|c| check_priority(c)).collect();
         assert!(priorities.windows(2).all(|w| w[0] < w[1]), "{priorities:?}");
+    }
+
+    #[tokio::test]
+    async fn remediations_place_peeringdb_after_rpki_roa_irr() {
+        // PeeringDB 系の所見は優先度 6 (その他) で、remediations の結果でも
+        // RPKI/ROA/IRR 系より後ろに並ぶこと (デモフィクスチャで確認)
+        let (_, rems) = demo_remediations().await;
+        let pdb_pos = rems
+            .iter()
+            .position(|r| r.finding.check == "peeringdb-missing")
+            .expect("デモフィクスチャには peeringdb-missing の修正手順がある");
+        assert_eq!(check_priority("peeringdb-missing"), 6);
+        // PeeringDB 以外の全件が PeeringDB より前にある (= PeeringDB が最後)
+        assert_eq!(pdb_pos, rems.len() - 1);
+        assert!(rems[..pdb_pos]
+            .iter()
+            .all(|r| !r.finding.check.starts_with("peeringdb-")
+                && check_priority(r.finding.check) < 6));
     }
 
     #[test]
