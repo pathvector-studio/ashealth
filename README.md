@@ -56,7 +56,7 @@ ashealth check AS64496 --limit 100    # cap prefixes sent for RPKI validation (d
 
 It queries the four sources, runs seven checks, and prints a report ending in a **score out of 100** and a letter grade (**A** 90+ / **B** 75+ / **C** 60+ / **D** 40+ / **E** below 40).
 
-The score starts at 100 and each rule's deduction is capped individually (a fixed number of points per finding, up to a per-rule maximum), but the sum of those deductions is not capped. The per-rule maxima add up to 139 if you simply sum them, but "PeeringDB not registered" and "PeeringDB incomplete" never appear for the same AS (a record is either absent or present), so the largest sum actually reachable is 136. Either way the sum can exceed 100; only `score` stops at 0. The same unclamped per-rule `points` appear in the JSON `deductions` array and in the terminal's deduction breakdown (the `-N label × count` lines), so the sum of either can exceed 100.
+The score starts at 100 and each rule's deduction is capped individually (a fixed number of points per finding, up to a per-rule maximum), but the sum of those deductions is not capped. The per-rule maxima add up to 139 if you simply sum them, but "PeeringDB not registered" (`peeringdb-missing`) and "PeeringDB incomplete" (`peeringdb-incomplete`) never appear for the same AS (a record is either absent or present), so the largest sum actually reachable is 136. Either way the sum can exceed 100; only `score` stops at 0. The same unclamped per-rule `points` appear in the JSON `deductions` array and in the terminal's deduction breakdown (the `-N label × count` lines), so the sum of either can exceed 100.
 
 | # | Check | Verdict |
 |---|-------|---------|
