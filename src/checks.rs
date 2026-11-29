@@ -638,6 +638,84 @@ mod tests {
         assert_eq!(score, 97);
     }
 
+    /// PeeringDB 未登録 (Warn) と情報不足 (Info) は同じ `peeringdb` の分岐 (None / Some) の
+    /// どちらか一方でしか出ないので、同じ入力では同時に出ない (README の到達最大 136 の根拠)。
+    #[test]
+    fn peeringdb_missing_and_incomplete_are_mutually_exclusive() {
+        let mut input = healthy_input();
+        input.peeringdb = None;
+        let findings = run_checks(&input);
+        assert_eq!(count(&findings, 7, Severity::Warn), 1);
+        assert_eq!(count(&findings, 7, Severity::Info), 0);
+        assert!(findings.iter().all(|f| f.check != "peeringdb-incomplete"));
+
+        input.peeringdb = Some(PeeringDbNet {
+            name: "Test Net".into(),
+            policy: String::new(),
+            website: String::new(),
+            ix_count: 0,
+        });
+        let findings = run_checks(&input);
+        assert_eq!(count(&findings, 7, Severity::Warn), 0);
+        assert_eq!(count(&findings, 7, Severity::Info), 1);
+        assert!(findings.iter().all(|f| f.check != "peeringdb-missing"));
+    }
+
+    /// 他の 7 ルールの上限をすべて満たす入力 (PeeringDB 未登録) で、減点合計が
+    /// 上限の単純合計 139 ではなく、到達しうる最大 136 (= 139 - 情報不足の 3) になる。
+    #[test]
+    fn max_reachable_deduction_is_136_not_139() {
+        let mut input = healthy_input();
+        // 広報 5 件: invalid 2 件 (25×2=50)、ROA 未作成 3 件 (10×3=30)
+        input.announced = (0..5).map(|i| format!("10.{i}.0.0/16")).collect();
+        input.rpki = input
+            .announced
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let st = if i < 2 {
+                    RpkiStatus::InvalidAsn
+                } else {
+                    RpkiStatus::NotFound
+                };
+                (p.clone(), st.into())
+            })
+            .collect();
+        // 広報 5 件には IRR 登録なし (IRR 未登録 5×3=15 で上限)。
+        // 広報されていない 3 件は自 origin で登録 (陳腐化 4×3=12)、うち 2 件は他 origin と不一致 (5×2=10)。
+        let stale: Vec<String> = (0..3).map(|i| format!("172.16.{i}.0/24")).collect();
+        let mut irr: Vec<IrrRoute> = stale
+            .iter()
+            .map(|p| IrrRoute {
+                prefix: p.clone(),
+                origin: 64510,
+                source: "RADB".into(),
+            })
+            .collect();
+        irr.extend(stale.iter().take(2).map(|p| IrrRoute {
+            prefix: p.clone(),
+            origin: 64999,
+            source: "RIPE".into(),
+        }));
+        input.irr = Some(irr);
+        // 未使用 ROA 3 件 (3×3=9)
+        input.irr_rpki = stale
+            .iter()
+            .map(|p| (p.clone(), RpkiStatus::Valid.into()))
+            .collect();
+        // PeeringDB 未登録 (10)
+        input.peeringdb = None;
+
+        let findings = run_checks(&input);
+        assert_eq!(count(&findings, 7, Severity::Info), 0);
+        let (score, deductions) = compute_score(&findings);
+        let total: i32 = deductions.iter().map(|d| d.points).sum();
+        assert_eq!(deductions.len(), 7);
+        assert_eq!(total, 136);
+        assert_eq!(score, 0);
+        assert!(total < 139);
+    }
+
     #[test]
     fn rpki_invalid_deduction_is_capped() {
         let mut input = healthy_input();
