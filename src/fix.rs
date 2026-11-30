@@ -840,6 +840,95 @@ mod tests {
     }
 
     #[test]
+    fn remediations_order_covers_every_priority_with_synthetic_input() {
+        use crate::sources::{AsOverview, PeeringDbNet, RpkiStatus};
+        use std::collections::BTreeMap;
+        // 優先度 0〜6 の修正手順を 1 件ずつ出す合成入力 (peeringdb-incomplete はデモに出ない)。
+        // run_checks の出力順は roa-missing → rpki-invalid → roa-unused → irr-missing →
+        // irr-stale → irr-origin-conflict → peeringdb となり、優先度順 (0,1,2,3,4,5,6) と
+        // 食い違う。roa-missing の subject を rpki-invalid より小さくして (rpki は
+        // BTreeMap 順)、並べ替えが実際に効いていることを確かめる。
+        let input = HealthInput {
+            overview: AsOverview {
+                asn: 64510,
+                holder: "TEST-NET".into(),
+                announced: true,
+            },
+            announced: vec![
+                "192.0.2.0/24".into(),
+                "198.51.100.0/24".into(),
+                "203.0.113.0/24".into(),
+            ],
+            rpki: BTreeMap::from([
+                // ROA 未作成 (+ IRR 未登録)
+                ("192.0.2.0/24".to_string(), RpkiStatus::NotFound.into()),
+                // RPKI invalid
+                ("198.51.100.0/24".to_string(), RpkiStatus::InvalidAsn.into()),
+                ("203.0.113.0/24".to_string(), RpkiStatus::Valid.into()),
+            ]),
+            // 広報していないが ROA が valid → 未使用 ROA
+            irr_rpki: BTreeMap::from([("198.18.0.0/24".to_string(), RpkiStatus::Valid.into())]),
+            irr: Some(vec![
+                IrrRoute {
+                    prefix: "198.51.100.0/24".into(),
+                    origin: 64510,
+                    source: "RADB".into(),
+                },
+                // 203.0.113.0/24 は DB 間で origin が食い違う
+                IrrRoute {
+                    prefix: "203.0.113.0/24".into(),
+                    origin: 64510,
+                    source: "RADB".into(),
+                },
+                IrrRoute {
+                    prefix: "203.0.113.0/24".into(),
+                    origin: 64511,
+                    source: "ALTDB".into(),
+                },
+                // 広報していない自 AS の登録 → 陳腐化 IRR
+                IrrRoute {
+                    prefix: "198.18.0.0/24".into(),
+                    origin: 64510,
+                    source: "RADB".into(),
+                },
+            ]),
+            pdb_checked: true,
+            peeringdb: Some(PeeringDbNet {
+                name: "Test Net".into(),
+                policy: String::new(),
+                website: "https://test.example".into(),
+                ix_count: 2,
+            }),
+            notes: vec![],
+        };
+        let findings = run_checks(&input);
+        let rems = remediations(&input, &findings);
+        // 各優先度 1 件ずつなので、(check, subject) の並びがそのまま優先度順になる。
+        // 同じ優先度の中は subject の昇順 (今回は同順位なし) で、安定ソートには依存しない。
+        let order: Vec<(&str, Option<&str>)> = rems
+            .iter()
+            .map(|r| (r.finding.check, r.finding.subject.as_deref()))
+            .collect();
+        assert_eq!(
+            order,
+            vec![
+                ("rpki-invalid", Some("198.51.100.0/24")),
+                ("roa-missing", Some("192.0.2.0/24")),
+                ("irr-missing", Some("192.0.2.0/24")),
+                ("irr-origin-conflict", Some("203.0.113.0/24")),
+                ("irr-stale", Some("198.18.0.0/24")),
+                ("roa-unused", Some("198.18.0.0/24")),
+                ("peeringdb-incomplete", None),
+            ]
+        );
+        let priorities: Vec<u8> = rems
+            .iter()
+            .map(|r| check_priority(r.finding.check))
+            .collect();
+        assert_eq!(priorities, vec![0, 1, 2, 3, 4, 5, 6]);
+    }
+
+    #[test]
     fn check_priority_unknown_names_fall_to_last_current_behavior() {
         // 現在の挙動: 未知・空文字・大文字違い・前後空白付きはすべて 6 (完全一致のみ認識)
         for name in [
