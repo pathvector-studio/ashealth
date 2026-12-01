@@ -845,7 +845,7 @@ mod tests {
         use std::collections::BTreeMap;
         // 優先度 0〜6 の修正手順を 1 件ずつ出す合成入力 (peeringdb-incomplete はデモに出ない)。
         // run_checks の出力順は roa-missing → rpki-invalid → roa-unused → irr-missing →
-        // irr-stale → irr-origin-conflict → peeringdb となり、優先度順 (0,1,2,3,4,5,6) と
+        // irr-stale → irr-origin-conflict → peeringdb-incomplete となり、優先度順 (0,1,2,3,4,5,6) と
         // 食い違う。roa-missing の subject を rpki-invalid より小さくして (rpki は
         // BTreeMap 順)、並べ替えが実際に効いていることを確かめる。
         let input = HealthInput {
