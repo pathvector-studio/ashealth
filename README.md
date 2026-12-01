@@ -203,6 +203,17 @@ Live single-AS runs pre-screen the ASN: `check` / `fix` / `watch` with an ASN gi
 - **One `DataSource` trait.** Swapping `LiveSource` for `FixtureSource` routes CLI, web, and tests through the same code path.
 - **Degrade gracefully.** If IRR or PeeringDB fetches fail, the affected check is skipped with a note and the rest of the diagnosis continues.
 
+## Development
+
+Same commands as CI (Linux and macOS, stable toolchain with `clippy` and `rustfmt`). Run them locally before opening a PR:
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo build --release
+```
+
 ## Roadmap
 
 See [ROADMAP.md](ROADMAP.md).

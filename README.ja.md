@@ -632,6 +632,17 @@ ashealth serve --port 8080 --config ~/.config/ashealth/config.toml
 レートリミット・キャッシュTTLは `--config` の有無に関わらず共通の `RateLimiter` / `ReportCache` を使うため、
 挙動は変わりません。
 
+## 開発
+
+CI（Linux / macOS、stable ツールチェーン + `clippy`・`rustfmt`）と同じコマンドです。PR を出す前にローカルで通しておいてください。
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo build --release
+```
+
 ## 今後の構想
 
 [ROADMAP.md](ROADMAP.md) を参照してください。修正オブジェクトの自動生成 (`fix`) は v0.3、
