@@ -496,4 +496,54 @@ mod tests {
         assert!(validate_asn_or_warn(64500).is_ok());
         assert!(validate_asn_or_warn(64510).is_ok());
     }
+
+    // --config は値省略可 (num_args = 0..=1)。README の「--config の直後の値は設定ファイルのパスとして扱われる」(ashealth#75) の根拠を固定する。
+    #[test]
+    fn check_config_consumes_following_value_as_path() {
+        let cli = Cli::try_parse_from(["ashealth", "check", "--config", "AS64500"]).unwrap();
+        match cli.cmd {
+            Cmd::Check { asn, config, .. } => {
+                assert_eq!(config.as_deref(), Some("AS64500"));
+                assert_eq!(asn, None);
+            }
+            _ => panic!("check サブコマンドとして解釈されるはず"),
+        }
+    }
+
+    #[test]
+    fn check_config_path_then_positional_asn() {
+        let cli =
+            Cli::try_parse_from(["ashealth", "check", "--config", "x.toml", "AS64500"]).unwrap();
+        match cli.cmd {
+            Cmd::Check { asn, config, .. } => {
+                assert_eq!(config.as_deref(), Some("x.toml"));
+                assert_eq!(asn.as_deref(), Some("AS64500"));
+            }
+            _ => panic!("check サブコマンドとして解釈されるはず"),
+        }
+    }
+
+    #[test]
+    fn check_config_without_value_before_flag_is_empty() {
+        let cli = Cli::try_parse_from(["ashealth", "check", "--config", "--demo"]).unwrap();
+        match cli.cmd {
+            Cmd::Check { config, demo, .. } => {
+                assert_eq!(config.as_deref(), Some(""));
+                assert!(demo);
+            }
+            _ => panic!("check サブコマンドとして解釈されるはず"),
+        }
+    }
+
+    #[test]
+    fn watch_config_consumes_following_value_as_path() {
+        let cli = Cli::try_parse_from(["ashealth", "watch", "--config", "AS64500"]).unwrap();
+        match cli.cmd {
+            Cmd::Watch { asn, config, .. } => {
+                assert_eq!(config.as_deref(), Some("AS64500"));
+                assert_eq!(asn, None);
+            }
+            _ => panic!("watch サブコマンドとして解釈されるはず"),
+        }
+    }
 }
