@@ -59,7 +59,7 @@ ashealth serve --port 8080 --demo    # 完全オフラインデモモード。AS
 #   --rate-limit : /api/check のIPあたり許可回数/分 (既定10、超過は429。0で無制限)
 #   --cache-ttl  : 診断結果キャッシュの保持秒数 (既定600、0で無効)
 #   (serve に --limit はありません。RPKI検証は常に先頭50prefixまで。詳細は下の「複数ASダッシュボード」章)
-#   --port が使用中の場合は「ポートNは使用中です。別の --port を指定してください」と案内して終了
+#   --port が使用中の場合は「ポート N は既に使用されています。別の --port を指定してください (例: --port N+1)」と案内して終了 (標準エラーに `Error: ` 付きで出力、終了コード 1)
 
 # 複数ASダッシュボード (--config 指定時。詳細は下の「複数ASダッシュボード」章)
 ashealth serve --port 8080 --config ~/.config/ashealth/config.toml
@@ -106,8 +106,8 @@ CLI の `--demo` 実行時はこの検証をスキップします
   AS64500/AS64501 は `serve` でも常に許可されます。
 
 ```
-ashealth check AS0        # → エラー: AS0 は実運用のAS番号として使用できません (RFC 7607: ...)
-ashealth check AS23456    # → エラー: AS23456 は実運用のAS番号ではありません (RFC 6793: ...)
+ashealth check AS0        # → Error: AS0 は実運用のAS番号として使用できません (RFC 7607: ...)
+ashealth check AS23456    # → Error: AS23456 は実運用のAS番号ではありません (RFC 6793: ...)
 ashealth check AS64500    # → 警告を標準エラーに出しつつ実行 (フィクスチャと同じ帯だが実ASとして診断可能)
 ```
 
