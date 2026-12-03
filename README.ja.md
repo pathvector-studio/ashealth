@@ -59,7 +59,7 @@ ashealth serve --port 8080 --demo    # 完全オフラインデモモード。AS
 #   --rate-limit : /api/check のIPあたり許可回数/分 (既定10、超過は429。0で無制限)
 #   --cache-ttl  : 診断結果キャッシュの保持秒数 (既定600、0で無効)
 #   (serve に --limit はありません。RPKI検証は常に先頭50prefixまで。詳細は下の「複数ASダッシュボード」章)
-#   --port が使用中の場合は「ポート N は既に使用されています。別の --port を指定してください (例: --port N+1)」と案内して終了 (標準エラーに `Error: ` 付きで出力、終了コード 1)
+#   --port が使用中の場合は「ポート N は既に使用されています。別の --port を指定してください (例: --port N+1)」と案内して終了 (N が 65535 のときは次のポートが無いので「(例: ...)」を省く) (標準エラーに `Error: ` 付きで出力、終了コード 1)
 
 # 複数ASダッシュボード (--config 指定時。詳細は下の「複数ASダッシュボード」章)
 ashealth serve --port 8080 --config ~/.config/ashealth/config.toml
