@@ -178,10 +178,16 @@ pub async fn serve_with_config(
 /// 日本語UXに揃えて包む (P2-8)。
 fn bind_error(port: u16, e: &std::io::Error) -> anyhow::Error {
     if e.kind() == std::io::ErrorKind::AddrInUse {
-        anyhow::anyhow!(
-            "ポート {port} は既に使用されています。別の --port を指定してください (例: --port {})",
-            port.wrapping_add(1)
-        )
+        // 65535 には「次のポート」が無い (wrapping_add だと次のポートではなく --port 0 = OS任せの空きポートを案内してしまう)
+        // ので、その場合だけ例の括弧を出さない。
+        match port.checked_add(1) {
+            Some(next) => anyhow::anyhow!(
+                "ポート {port} は既に使用されています。別の --port を指定してください (例: --port {next})"
+            ),
+            None => anyhow::anyhow!(
+                "ポート {port} は既に使用されています。別の --port を指定してください"
+            ),
+        }
     } else {
         anyhow::anyhow!("ポート {port} でのリッスンに失敗しました: {e}")
     }
@@ -538,6 +544,41 @@ mod tests {
         assert!(msg.contains("8080"), "got: {msg}");
         assert!(msg.contains("使用されています"), "got: {msg}");
         assert!(msg.contains("--port"), "got: {msg}");
+    }
+
+    /// 通常のポートでは従来どおり次のポート番号を例として案内する (文言は不変)。
+    #[test]
+    fn bind_error_addr_in_use_suggests_next_port() {
+        let e = std::io::Error::from(std::io::ErrorKind::AddrInUse);
+        assert_eq!(
+            bind_error(8080, &e).to_string(),
+            "ポート 8080 は既に使用されています。別の --port を指定してください (例: --port 8081)"
+        );
+    }
+
+    /// 65535 には次のポートが無いので、`--port 0` (OS任せの空きポート) を「次のポート」の例として出さない。
+    #[test]
+    fn bind_error_addr_in_use_at_port_65535_omits_example() {
+        let e = std::io::Error::from(std::io::ErrorKind::AddrInUse);
+        let msg = bind_error(65535, &e).to_string();
+        assert_eq!(
+            msg,
+            "ポート 65535 は既に使用されています。別の --port を指定してください"
+        );
+        assert!(!msg.contains("例"), "got: {msg}");
+        assert!(!msg.contains("--port 0"), "got: {msg}");
+    }
+
+    /// AddrInUse 以外はポート番号に関わらずリッスン失敗の文言になる。
+    #[test]
+    fn bind_error_non_addr_in_use_reports_listen_failure() {
+        let e = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let msg = bind_error(65535, &e).to_string();
+        assert!(
+            msg.starts_with("ポート 65535 でのリッスンに失敗しました: "),
+            "got: {msg}"
+        );
+        assert!(!msg.contains("使用されています"), "got: {msg}");
     }
 
     #[test]
