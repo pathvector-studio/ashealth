@@ -219,6 +219,36 @@ asn = 64500
     }
 
     #[tokio::test]
+    async fn check_all_demo_returns_results_in_config_order() {
+        // 設定の順 (AS64500 → AS64501) のまま、AS ごとの結果が2件そろうこと。
+        // 2件目の前に INTER_AS_PAUSE (1秒) の実時間待ちが入る (tokio の test-util が無効のため)
+        let cfg = Config {
+            interval: 21600,
+            limit: 50,
+            entries: vec![
+                AsEntry {
+                    asn: 64500,
+                    name: "本番AS".to_string(),
+                    webhook: None,
+                },
+                AsEntry {
+                    asn: 64501,
+                    name: "検証AS".to_string(),
+                    webhook: None,
+                },
+            ],
+        };
+        let results = check_all(&cfg, true).await;
+        assert_eq!(results.len(), 2);
+        for (r, e) in results.iter().zip(&cfg.entries) {
+            assert_eq!(&r.entry, e);
+            assert_eq!(r.report.asn, e.asn);
+        }
+        assert_eq!(results[0].report.asn, 64500);
+        assert_eq!(results[1].report.asn, 64501);
+    }
+
+    #[tokio::test]
     async fn compact_summary_line_unhealthy_fixture() {
         // AS64500 (不健全): スコア28点・グレードE・FAIL 3件 / WARN 5件
         let r = demo_result(64500, "本番AS").await;
