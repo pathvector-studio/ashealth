@@ -161,10 +161,12 @@ pub async fn serve_with_config(
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port))
         .await
         .map_err(|e| bind_error(port, &e))?;
+    // --port 0 (OS任せ) のとき表示が localhost:0 にならないよう、bind後の実ポートを使う。
+    // local_addr() が失敗しても終了せず、従来どおり引数の port を表示する。
+    let actual_port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
     println!(
-        "ashealth web UI: http://localhost:{port}/ (レートリミット {rate_limit}回/分/IP, キャッシュTTL {cache_ttl_secs}秒{}{}, Ctrl-C で終了)",
-        if dashboard { ", ダッシュボードモード (--config)" } else { "" },
-        if demo { ", オフラインデモモード (--demo)" } else { "" }
+        "{}",
+        startup_message(actual_port, rate_limit, cache_ttl_secs, dashboard, demo)
     );
     axum::serve(
         listener,
@@ -172,6 +174,21 @@ pub async fn serve_with_config(
     )
     .await?;
     Ok(())
+}
+
+/// 起動時に表示するメッセージを組み立てる (テスト可能にするため純関数にしている)。
+fn startup_message(
+    port: u16,
+    rate_limit: u32,
+    cache_ttl_secs: u64,
+    dashboard: bool,
+    demo: bool,
+) -> String {
+    format!(
+        "ashealth web UI: http://localhost:{port}/ (レートリミット {rate_limit}回/分/IP, キャッシュTTL {cache_ttl_secs}秒{}{}, Ctrl-C で終了)",
+        if dashboard { ", ダッシュボードモード (--config)" } else { "" },
+        if demo { ", オフラインデモモード (--demo)" } else { "" }
+    )
 }
 
 /// OSの生エラー ("Address already in use (os error 98)") を、他のエラーと同じ
@@ -497,6 +514,41 @@ mod tests {
 
     fn ip(last: u8) -> IpAddr {
         IpAddr::from([192, 0, 2, last])
+    }
+
+    /// 通常のポートでは従来と完全に同じ起動メッセージになる。
+    #[test]
+    fn startup_message_matches_legacy_text() {
+        assert_eq!(
+            startup_message(8080, 30, 300, false, false),
+            "ashealth web UI: http://localhost:8080/ (レートリミット 30回/分/IP, キャッシュTTL 300秒, Ctrl-C で終了)"
+        );
+    }
+
+    /// dashboard / demo の付加文言は該当フラグのときだけ入る。
+    #[test]
+    fn startup_message_optional_suffixes() {
+        let both = startup_message(8080, 30, 300, true, true);
+        assert!(both.contains(
+            ", ダッシュボードモード (--config), オフラインデモモード (--demo), Ctrl-C で終了)"
+        ));
+        let dash = startup_message(8080, 30, 300, true, false);
+        assert!(dash.contains("ダッシュボードモード") && !dash.contains("オフラインデモ"));
+        let demo = startup_message(8080, 30, 300, false, true);
+        assert!(!demo.contains("ダッシュボード") && demo.contains("オフラインデモモード"));
+    }
+
+    /// --port 0 で bind した実ポートは 0 ではなく、起動メッセージに入る。
+    #[tokio::test]
+    async fn startup_message_uses_actual_port_for_port_zero() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let actual = listener.local_addr().unwrap().port();
+        assert_ne!(actual, 0);
+        let msg = startup_message(actual, 30, 300, false, false);
+        assert!(msg.contains(&format!("http://localhost:{actual}/")));
+        assert!(!msg.contains("localhost:0/"));
     }
 
     /// P0-1: 通常運用サーバでAS0/AS23456を叩くと拒否される (clean 4xx JSON化の下地)。
