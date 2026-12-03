@@ -178,7 +178,7 @@ pub async fn serve_with_config(
 /// 日本語UXに揃えて包む (P2-8)。
 fn bind_error(port: u16, e: &std::io::Error) -> anyhow::Error {
     if e.kind() == std::io::ErrorKind::AddrInUse {
-        // 65535 には「次のポート」が無い (wrapping_add だと存在しない --port 0 を案内してしまう)
+        // 65535 には「次のポート」が無い (wrapping_add だと次のポートではなく --port 0 = OS任せの空きポートを案内してしまう)
         // ので、その場合だけ例の括弧を出さない。
         match port.checked_add(1) {
             Some(next) => anyhow::anyhow!(
@@ -556,7 +556,7 @@ mod tests {
         );
     }
 
-    /// 65535 には次のポートが無いので、存在しない `--port 0` を例として出さない。
+    /// 65535 には次のポートが無いので、`--port 0` (OS任せの空きポート) を「次のポート」の例として出さない。
     #[test]
     fn bind_error_addr_in_use_at_port_65535_omits_example() {
         let e = std::io::Error::from(std::io::ErrorKind::AddrInUse);
