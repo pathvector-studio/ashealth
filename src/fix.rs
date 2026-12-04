@@ -196,9 +196,17 @@ fn remediation_for(input: &HealthInput, asn: u32, f: &Finding) -> Option<Remedia
                 ));
             }
             notes.push("修正パスは2つ — 実態に合う方を選ぶ:".to_string());
-            notes.push(
-                "(a) ROAを修正する — この広報が正当なら、下のパラメータでROAを作り直す (旧ROAの削除も忘れずに)。".to_string(),
-            );
+            // 純粋な invalid_length: カバーROAがすべて自AS originで、広報長が各 maxLength を超過。
+            // この場合は既存ROAを残したまま追加するのが正しい (削除すると /maxLength 側の広報が NotFound になる)
+            let pure_invalid_length = !roas.is_empty()
+                && roas.iter().all(|r| {
+                    r.origin == asn && prefix_len(subject).is_some_and(|l| l > r.max_length)
+                });
+            notes.push(if pure_invalid_length {
+                "(a) ROAを追加する — この広報が正当なら、下のパラメータでROAを追加する (既存のROAは残す — 削除するとそのROAで valid だった広報が NotFound になります)。".to_string()
+            } else {
+                "(a) ROAを修正する — この広報が正当なら、下のパラメータでROAを作り直す (旧ROAの削除も忘れずに)。".to_string()
+            });
             let other_origins: Vec<String> = roas
                 .iter()
                 .filter(|r| r.origin != asn)
@@ -461,7 +469,7 @@ pub fn render_json(rems: &[Remediation]) -> serde_json::Result<String> {
 mod tests {
     use super::*;
     use crate::checks::{collect, run_checks};
-    use crate::sources::{fixture::FixtureSource, DataSource};
+    use crate::sources::{fixture::FixtureSource, DataSource, Roa, RpkiStatus, RpkiValidation};
     use std::sync::Arc;
 
     /// デモフィクスチャで全アーティファクトを生成する共通ヘルパ。
@@ -540,6 +548,86 @@ mod tests {
         assert!(artifact.contains("prefix:    203.0.113.0/24"));
         assert!(artifact.contains("origin:    AS64500"));
         assert!(artifact.contains("maxLength: 24"));
+    }
+
+    /// 指定の ROA 群だけを持つ rpki-invalid 入力で修正手順を作る (文書用アドレス)。
+    async fn invalid_remediation(subject: &str, roas: Vec<Roa>, status: RpkiStatus) -> Remediation {
+        let src: Arc<dyn DataSource> = Arc::new(FixtureSource::new());
+        let mut input = collect(src, 64500, 50).await.unwrap();
+        input.announced = vec![subject.to_string()];
+        input.rpki.clear();
+        input
+            .rpki
+            .insert(subject.to_string(), RpkiValidation { status, roas });
+        let findings = run_checks(&input);
+        let mut rems = remediations(&input, &findings);
+        rems.retain(|r| r.finding.check == "rpki-invalid");
+        assert_eq!(rems.len(), 1);
+        rems.remove(0)
+    }
+
+    fn roa(prefix: &str, origin: u32, max_length: u8) -> Roa {
+        Roa {
+            prefix: prefix.to_string(),
+            origin,
+            max_length,
+        }
+    }
+
+    #[tokio::test]
+    async fn invalid_length_only_advises_adding_roa_and_keeping_existing() {
+        let rem = invalid_remediation(
+            "198.51.100.128/25",
+            vec![roa("198.51.100.0/24", 64500, 24)],
+            RpkiStatus::InvalidLength,
+        )
+        .await;
+        let notes = rem.notes.join("\n");
+        assert!(notes.contains("(広報長が maxLength を超過)"), "{notes}");
+        assert!(notes.contains("(a) ROAを追加する"), "{notes}");
+        assert!(notes.contains("既存のROAは残す"), "{notes}");
+        assert!(!notes.contains("旧ROAの削除"), "{notes}");
+        assert!(!notes.contains("(a) ROAを修正する"), "{notes}");
+        // artifact / (b) は従来どおり
+        assert!(rem.artifact.as_deref().unwrap().contains("maxLength: 25"));
+        assert!(notes.contains("(b) 広報を是正する"));
+    }
+
+    #[tokio::test]
+    async fn invalid_asn_keeps_old_roa_deletion_note() {
+        let rem = invalid_remediation(
+            "198.51.100.0/24",
+            vec![roa("198.51.100.0/24", 64501, 24)],
+            RpkiStatus::InvalidAsn,
+        )
+        .await;
+        let notes = rem.notes.join("\n");
+        assert!(notes.contains("(a) ROAを修正する"), "{notes}");
+        assert!(notes.contains("旧ROAの削除も忘れずに"), "{notes}");
+        assert!(!notes.contains("(a) ROAを追加する"), "{notes}");
+    }
+
+    #[tokio::test]
+    async fn invalid_length_mixed_with_other_origin_keeps_legacy_wording() {
+        let rem = invalid_remediation(
+            "198.51.100.128/25",
+            vec![
+                roa("198.51.100.0/24", 64500, 24),
+                roa("198.51.100.0/24", 64501, 24),
+            ],
+            RpkiStatus::InvalidAsn,
+        )
+        .await;
+        let notes = rem.notes.join("\n");
+        assert!(notes.contains("旧ROAの削除も忘れずに"), "{notes}");
+        assert!(!notes.contains("(a) ROAを追加する"), "{notes}");
+    }
+
+    #[tokio::test]
+    async fn invalid_without_roa_data_keeps_legacy_wording() {
+        let rem = invalid_remediation("198.51.100.0/24", vec![], RpkiStatus::InvalidAsn).await;
+        let notes = rem.notes.join("\n");
+        assert!(notes.contains("旧ROAの削除も忘れずに"), "{notes}");
     }
 
     #[tokio::test]
